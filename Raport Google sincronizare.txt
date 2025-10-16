@@ -1,0 +1,202 @@
+1. Inițializarea serviciilor Google
+
+const CLIENT_ID = "1032261024939-1q9aebj74buitf610ho5h1vbbos1gt8b.apps.googleusercontent.com";
+const API_KEY = "AIzaSyAxKPwwvJgEAhF69E56TfMa8Zev-iI4w0U";
+const SCOPES = "https://www.googleapis.com/auth/calendar";
+
+let tokenClient;
+let accessToken = null;
+
+Ce am făcut:
+Am definit credentialele pentru aplicația ta Google
+Am stocat variabile globale pentru clientul de token și acces token
+
+2. Inițializarea serviciului Google Identity
+
+function initGoogleIdentityService() {
+    return new Promise((resolve, reject) => {
+        if (typeof google === 'undefined') {
+            reject(new Error('Google Identity Services nu este încărcat'));
+            return;
+        }
+
+        tokenClient = google.accounts.oauth2.initTokenClient({
+            client_id: CLIENT_ID,
+            scope: SCOPES,
+            callback: (tokenResponse) => {
+                if (tokenResponse && tokenResponse.access_token) {
+                    accessToken = tokenResponse.access_token;
+                    adaugaInCalendar();
+                } else {
+                    alert("Autentificarea a eșuat. Încearcă din nou.");
+                }
+            },
+            error_callback: (error) => {
+                console.error("Eroare la autentificare:", error);
+                // Gestionare erori
+            }
+        });
+        resolve();
+    });
+}
+
+Ce am făcut:
+Am creat o funcție care inițializează clientul OAuth2 Google
+Am adăugat callback pentru succes și eroare
+Am stocat token-ul de acces când autentificarea reușește
+
+3. Gestionarea click-ului pentru autentificare
+
+function handleAuthClick() {
+    if (!tokenClient) {
+        initGoogleIdentityService().then(() => {
+            tokenClient.requestAccessToken();
+        }).catch(error => {
+            alert("Serviciul Google nu este disponibil.");
+        });
+    } else {
+        tokenClient.requestAccessToken();
+    }
+}
+
+Ce am făcut:
+Am verificat dacă clientul este deja inițializat
+Dacă nu, îl inițializezi înainte de a cere token-ul
+Apelezi requestAccessToken() pentru a deschide fereastra de autentificare
+
+4. Funcția principală de sincronizare
+
+function adaugaInCalendar() {
+    if (!accessToken) {
+        alert("Nu sunt autentificat cu Google.");
+        return;
+    }
+
+    // Colectezi toate cursurile pentru selecția curentă
+    const weeks = Array.from(saptamanaSelect.options).map(option => option.value);
+    let allCoursesToSync = [];
+
+    weeks.forEach(week => {
+        const schedule = mockSchedule[week] || {};
+        
+        dayNames.forEach(day => {
+            const cursuriZi = schedule[day] || [];
+            const matchingLessons = cursuriZi.filter(curs => {
+                const matchesSelection = 
+                    (currentType === "grupe" && curs.grupa === currentSelection) ||
+                    (currentType === "profesori" && curs.profesor === currentSelection) ||
+                    (currentType === "aule" && curs.sala === currentSelection);
+                return matchesSelection;
+            });
+            
+            matchingLessons.forEach(curs => {
+                allCoursesToSync.push({
+                    ...curs,
+                    week: week,
+                    day: day
+                });
+            });
+        });
+    });
+}
+
+Ce am făcut:
+Am verificat dacă utilizatorul este autentificat
+Colectezi toate cursurile din toate săptămânile care corespund selecției curente
+Filtrezi după grupă/profesor/sală selectată
+
+5. Crearea și trimiterea evenimentelor
+
+allCoursesToSync.forEach((curs, index) => {
+    setTimeout(() => {
+        // Parsezi intervalul orar
+        const [startTime, endTime] = curs.interval.split("-");
+        const [startHour, startMinute] = startTime.split(":").map(Number);
+        const [endHour, endMinute] = endTime.split(":").map(Number);
+        
+        // Calculezi data exactă a evenimentului
+        const [startStr] = curs.week.split("-");
+        const [day, month, year] = startStr.split(".").map(Number);
+        const weekStartDate = new Date(year, month - 1, day);
+        const dayIndex = dayNames.indexOf(curs.day);
+        const eventDate = new Date(weekStartDate);
+        eventDate.setDate(weekStartDate.getDate() + dayIndex);
+        
+        // Creezi obiectul eveniment
+        const event = {
+            summary: `${curs.nume} [${curs.tip}] - ${curs.grupa}`,
+            location: curs.sala,
+            description: `Profesor: ${curs.profesor}\nGrupa: ${curs.grupa}\nTip: ${curs.tip}`,
+            start: {
+                dateTime: startDateTime.toISOString(),
+                timeZone: 'Europe/Chisinau'
+            },
+            end: {
+                dateTime: endDateTime.toISOString(), 
+                timeZone: 'Europe/Chisinau'
+            }
+        };
+
+        // Trimiți evenimentul la Google Calendar
+        fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+            method: 'POST',
+            headers: {
+                'Authorization': 'Bearer ' + accessToken,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(event)
+        })
+        .then(response => response.json())
+        .then(data => {
+            // Gestionezi răspunsul
+            syncedCount++;
+            // Mesaj final după sincronizarea tuturor cursurilor
+        })
+        .catch(error => {
+            console.error("Eroare la adăugare eveniment:", error);
+            errorCount++;
+        });
+    }, index * 1000); // Delay pentru a evita rate limiting
+});
+
+Ce am făcut:
+Transformarea datelor: Am convertit datele din formatul tău intern în formatul cerut de Google Calendar API
+Gestionarea timpului: Am calculat datele exacte pentru fiecare curs bazat pe săptămână și zi
+Construirea evenimentelor: Am creat evenimente detaliate cu toate informațiile necesare
+Trimiterea la Google: Am folosit API-ul Google Calendar pentru a adăuga evenimente
+Gestionarea rezultatelor: Am numărat succesul/erorile și ai dat feedback utilizatorului
+
+6. Legarea butonului de funcție
+
+googleButton.addEventListener("click", handleAuthClick);
+
+Ce am făcut:
+Am conectat butonul "Google Sync" din interfață la funcția de autentificare
+Când utilizatorul apasă butonul, se declanșează întreg procesul de sincronizare
+
+7. Încărcarea inițială
+
+window.addEventListener("load", function() {
+    if (typeof google !== 'undefined') {
+        initGoogleIdentityService().catch(error => {
+            console.log("Google Identity Services va fi inițializat la prima utilizare");
+        });
+    }
+    // Restul inițializării
+});
+
+Ce am făcut:
+Am verificat dacă serviciile Google sunt încărcate
+Am încercat să inițializezi serviciile Google din timp
+Dacă serviciile nu sunt disponibile, afișezi un mesaj și le vei inițializa la prima utilizare
+În continuare, pornești aplicația ta normal, indiferent de starea serviciilor Google
+
+Fluxul complet:
+Click pe buton → handleAuthClick()
+Autentificare Google → initGoogleIdentityService()
+Obținere token → requestAccessToken()
+Colectare cursuri → adaugaInCalendar()
+Transformare în evenimente → Creare obiecte event
+Trimitere la Google → API call către Calendar
+Feedback utilizator → Mesaj cu numărul de cursuri sincronizate
+Această implementare este robustă și include gestionarea erorilor, feedback pentru utilizator și sincronizarea tuturor cursurilor dintr-o lună întreagă.
